@@ -4,7 +4,7 @@ import { renderScene } from './engine/rasterizer';
 import {
   createOrbitCamera, rotate as camRotate, zoom as camZoom, getViewMatrix,
 } from './engine/camera';
-import { create as createMat4, perspective, multiply, fromTranslation, fromYRotation } from './engine/math/mat4';
+import { create as createMat4, perspective, multiply } from './engine/math/mat4';
 import { create as vec3, type Vec3 } from './engine/math/vec3';
 import { createKeyboardState, onKeyDown, onKeyUp, isHeld } from './input/keyboard';
 import { createPlayer, updatePlayer } from './game/player';
@@ -16,12 +16,10 @@ import { POWER_STYLE, ELEMENT_KEYS } from './game/element';
 import { updateEnemy, spawnWave } from './game/enemy';
 import { resolveProjectileHits, resolveTerrainHits } from './game/combat';
 import { createWorld } from './game/world';
-import { createHumanoidMesh } from './engine/mesh';
-import type { SceneObject } from './engine/scene';
 
 // --- Constants ---
-const FB_W     = 160;
-const FB_H     = 90;
+const FB_W     = 80;
+const FB_H     = 45;
 const FOVY     = Math.PI / 3;
 const NEAR     = 0.1;
 const FAR      = 400;
@@ -30,8 +28,6 @@ const FIXED_DT = 1 / 60;
 const _view = createMat4();
 const _proj = createMat4();
 const _vp   = createMat4();
-const _t    = createMat4();
-const _r    = createMat4();
 
 function setup(): void {
   const rawCanvas = document.getElementById('screen');
@@ -47,14 +43,6 @@ function setup(): void {
   const cam         = createOrbitCamera(vec3(0, 0, 0), 18, 0.4, 0.3);
   const kb          = createKeyboardState();
   const projectiles = createProjectilePool();
-
-  // Add humanoid SceneObject to the scene (mutate model each frame).
-  const playerObj: SceneObject = {
-    mesh:  createHumanoidMesh(),
-    model: createMat4(),
-    color: { r: 200, g: 200, b: 220 },
-  };
-  world.scene.objects.push(playerObj);
 
   let waveNum = 0;
   let enemies = spawnWave(waveNum);
@@ -137,11 +125,6 @@ function setup(): void {
       accumulator -= FIXED_DT;
     }
 
-    // Update player SceneObject model: translate(pos) * rotateY(facing).
-    fromTranslation(_t, player.position);
-    fromYRotation(_r, player.facing);
-    multiply(playerObj.model, _t, _r);
-
     // Camera follows player.
     cam.target.x = player.position.x;
     cam.target.y = player.position.y + 1;
@@ -167,11 +150,11 @@ function setup(): void {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, cssW, cssH);
 
-    // Blit ASCII framebuffer.
-    ctx.font = `13px "Courier New", ui-monospace, monospace`;
-    ctx.textBaseline = 'top';
+    // Blit ASCII framebuffer — font sized to fill each cell.
     const cellW = cssW / FB_W;
     const cellH = cssH / FB_H;
+    ctx.font = `${Math.round(cellH)}px "Courier New", ui-monospace, monospace`;
+    ctx.textBaseline = 'top';
     for (let row = 0; row < FB_H; row++) {
       for (let col = 0; col < FB_W; col++) {
         const idx = row * FB_W + col;
@@ -181,6 +164,9 @@ function setup(): void {
         ctx.fillText(ch, col * cellW, row * cellH);
       }
     }
+
+    // Player ASCII warrior sprite.
+    drawPlayerSprite(ctx, player.position, _vp, cssW, cssH, cellH);
 
     // Projectiles.
     for (const p of projectiles) {
@@ -215,6 +201,57 @@ function project(pos: Vec3, vp: Float32Array, cssW: number, cssH: number): { sx:
   return { sx, sy, visible: sx >= 0 && sx <= cssW && sy >= 0 && sy <= cssH };
 }
 
+/**
+ * ASCII art warrior sprite — 10 rows, each with its own color to simulate
+ * armor shading.  Drawn billboard (screen-space) at the player's projected pos.
+ *
+ *      |          <- sword raised (gold)
+ *    --+--        <- sword guard
+ *   _/[#]\_ 	   <- crested helmet  (silver)
+ *  (  o  o )      <- visor / eyes   (cyan glow)
+ *   )  --  (      <- chin / neck    (silver)
+ *  /|  ##  |\     <- pauldrons      (steel blue)
+ * ( |  []  | )    <- chest plate    (steel)
+ *   |      |      <- waist          (dark steel)
+ *  /|      |\     <- upper legs     (greaves)
+ * /_|      |_\    <- boots          (dark)
+ */
+const WARRIOR_SPRITE: Array<[string, string]> = [
+  ['     |     ', '#ffd700'],
+  ['   --+--   ', '#ffd700'],
+  ['  _/[#]\\_  ', '#c8c8e0'],
+  [' (  o  o ) ', '#40c8ff'],
+  ['  )  --  ( ', '#c8c8e0'],
+  [' /|  ##  |\\ ', '#8898c8'],
+  ['( |  []  | )', '#7080b8'],
+  ['  |      |  ', '#5868a0'],
+  [' /|      |\\ ', '#5060a0'],
+  ['/_|      |_\\', '#404888'],
+];
+
+function drawPlayerSprite(
+  ctx: CanvasRenderingContext2D,
+  pos: Vec3, vp: Float32Array,
+  cssW: number, cssH: number,
+  cellH: number,
+): void {
+  const torso = { x: pos.x, y: pos.y + 1, z: pos.z };
+  const { sx, sy, visible } = project(torso, vp, cssW, cssH);
+  if (!visible) return;
+  const fSize  = Math.round(cellH * 1.25);
+  const lineH  = fSize * 0.82;
+  const startY = sy - (WARRIOR_SPRITE.length / 2) * lineH;
+  ctx.font         = `bold ${fSize}px "Courier New", monospace`;
+  ctx.textBaseline = 'top';
+  ctx.textAlign    = 'center';
+  for (let i = 0; i < WARRIOR_SPRITE.length; i++) {
+    const [line, color] = WARRIOR_SPRITE[i]!;
+    ctx.fillStyle = color;
+    ctx.fillText(line, sx, startY + i * lineH);
+  }
+  ctx.textAlign = 'left';
+}
+
 function drawWorldMarker(
   ctx: CanvasRenderingContext2D,
   pos: Vec3, vp: Float32Array,
@@ -224,7 +261,7 @@ function drawWorldMarker(
   const { sx, sy, visible } = project(pos, vp, cssW, cssH);
   if (!visible) return;
   ctx.fillStyle = `rgb(${style.r},${style.g},${style.b})`;
-  ctx.font = `${Math.round(cssW / FB_W * 1.3)}px "Courier New", monospace`;
+  ctx.font = `bold ${Math.round(cssH / FB_H * 1.3)}px "Courier New", monospace`;
   ctx.textBaseline = 'middle';
   ctx.fillText(style.char, sx, sy);
 }
