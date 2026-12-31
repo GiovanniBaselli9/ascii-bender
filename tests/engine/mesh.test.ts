@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createBox, createPlane, vertexCount, triangleCount } from '../../src/engine/mesh';
+import { createBox, createPlane, createHumanoidMesh, vertexCount, triangleCount } from '../../src/engine/mesh';
 
 describe('mesh primitives', () => {
   it('box has 24 vertices and 12 triangles', () => {
@@ -30,6 +30,24 @@ describe('mesh primitives', () => {
       const len = Math.hypot(box.normals[i]!, box.normals[i + 1]!, box.normals[i + 2]!);
       expect(len).toBeCloseTo(1);
     }
+  });
+
+  it('humanoid mesh has correct vertex count (6 boxes × 24 verts)', () => {
+    const h = createHumanoidMesh();
+    expect(vertexCount(h)).toBe(6 * 24); // 144
+    expect(triangleCount(h)).toBe(6 * 12); // 72
+  });
+
+  it('humanoid mesh feet at y≥0, head top near 1.9 m', () => {
+    const h = createHumanoidMesh();
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 1; i < h.positions.length; i += 3) {
+      minY = Math.min(minY, h.positions[i]!);
+      maxY = Math.max(maxY, h.positions[i]!);
+    }
+    expect(minY).toBeGreaterThanOrEqual(-0.001); // feet at or above y=0
+    expect(maxY).toBeGreaterThan(1.8);            // top of head > 1.8 m
   });
 
   it('plane is 4 vertices / 2 triangles facing +y', () => {

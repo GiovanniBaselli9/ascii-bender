@@ -1,11 +1,10 @@
 import { ASCII_RAMP } from './engine/ascii';
 import { createFramebuffer, clearFramebuffer } from './engine/framebuffer';
-import { createTestArena } from './engine/scene';
 import { renderScene } from './engine/rasterizer';
 import {
   createOrbitCamera, rotate as camRotate, zoom as camZoom, getViewMatrix,
 } from './engine/camera';
-import { create as createMat4, perspective, multiply } from './engine/math/mat4';
+import { create as createMat4, perspective, multiply, fromTranslation, fromYRotation } from './engine/math/mat4';
 import { create as vec3, type Vec3 } from './engine/math/vec3';
 import { createKeyboardState, onKeyDown, onKeyUp, isHeld } from './input/keyboard';
 import { createPlayer, updatePlayer } from './game/player';
@@ -15,20 +14,24 @@ import {
 } from './game/projectile';
 import { POWER_STYLE, ELEMENT_KEYS } from './game/element';
 import { updateEnemy, spawnWave } from './game/enemy';
-import { resolveProjectileHits } from './game/combat';
+import { resolveProjectileHits, resolveTerrainHits } from './game/combat';
+import { createWorld } from './game/world';
+import { createHumanoidMesh } from './engine/mesh';
+import type { SceneObject } from './engine/scene';
 
 // --- Constants ---
-const ENEMY_STYLE = { char: 'E', r: 255, g: 60, b: 60 };
 const FB_W     = 160;
 const FB_H     = 90;
 const FOVY     = Math.PI / 3;
 const NEAR     = 0.1;
-const FAR      = 200;
+const FAR      = 400;
 const FIXED_DT = 1 / 60;
 
 const _view = createMat4();
 const _proj = createMat4();
 const _vp   = createMat4();
+const _t    = createMat4();
+const _r    = createMat4();
 
 function setup(): void {
   const rawCanvas = document.getElementById('screen');
@@ -39,11 +42,19 @@ function setup(): void {
   const ctx: CanvasRenderingContext2D = rawCtx;
 
   const fb          = createFramebuffer(FB_W, FB_H);
-  const scene       = createTestArena();
+  const world       = createWorld();
   const player      = createPlayer(vec3(0, 0, 0));
   const cam         = createOrbitCamera(vec3(0, 0, 0), 18, 0.4, 0.3);
   const kb          = createKeyboardState();
   const projectiles = createProjectilePool();
+
+  // Add humanoid SceneObject to the scene (mutate model each frame).
+  const playerObj: SceneObject = {
+    mesh:  createHumanoidMesh(),
+    model: createMat4(),
+    color: { r: 200, g: 200, b: 220 },
+  };
+  world.scene.objects.push(playerObj);
 
   let waveNum = 0;
   let enemies = spawnWave(waveNum);
@@ -63,12 +74,11 @@ function setup(): void {
   });
   window.addEventListener('keyup', e => onKeyUp(kb, e.key));
 
-  // Mouse cast: left-click fires active power.
+  // Left-click: cast active power.
   canvas.addEventListener('mousedown', e => {
     if (e.button !== 0) return;
     const power = resolveActivePower(kb);
     if (power === null) return;
-    // Camera-forward direction (yaw only, slight upward tilt).
     const fwd = vec3(
       -Math.sin(cam.yaw) * 0.98,
        0.2,
@@ -77,14 +87,13 @@ function setup(): void {
     const fLen = Math.hypot(fwd.x, fwd.y, fwd.z);
     fwd.x /= fLen; fwd.y /= fLen; fwd.z /= fLen;
     if (power === 'explosion') {
-      // Explosion: burst outward immediately from the cast point.
       spawnExplosionBurst(projectiles, player.position);
     } else {
       spawnProjectile(projectiles, player.position, fwd, power);
     }
   });
 
-  // Mouse-drag orbit.
+  // Right-drag orbit.
   let isDragging = false, lastX = 0, lastY = 0;
   canvas.addEventListener('mousedown', e => {
     if (e.button === 2) { isDragging = true; lastX = e.clientX; lastY = e.clientY; }
@@ -99,10 +108,10 @@ function setup(): void {
     e.preventDefault();
     camZoom(cam, e.deltaY * 0.02);
   }, { passive: false });
-  // Also allow left-drag orbit when no element key is held.
+  // Also left-drag orbit when no element key held.
   canvas.addEventListener('mousemove', e => {
     if (!(e.buttons & 1)) return;
-    if (Object.keys(ELEMENT_KEYS).some(k => isHeld(kb, k))) return; // casting
+    if (Object.keys(ELEMENT_KEYS).some(k => isHeld(kb, k))) return;
     camRotate(cam, e.movementX * 0.005, e.movementY * 0.005);
   });
 
@@ -116,11 +125,11 @@ function setup(): void {
     accumulator += rawDt;
 
     while (accumulator >= FIXED_DT) {
-      updatePlayer(player, buildActions(kb, cam.yaw, now), FIXED_DT);
+      updatePlayer(player, buildActions(kb, cam.yaw), FIXED_DT);
       updateProjectiles(projectiles, FIXED_DT);
       for (const e of enemies) updateEnemy(e, player.position, FIXED_DT);
       score += resolveProjectileHits(projectiles, enemies);
-      // Wave clear: all enemies dead → next wave.
+      resolveTerrainHits(projectiles, world.tiles);
       if (enemies.every(e => e.state === 'dead')) {
         waveNum++;
         enemies = spawnWave(waveNum);
@@ -128,6 +137,12 @@ function setup(): void {
       accumulator -= FIXED_DT;
     }
 
+    // Update player SceneObject model: translate(pos) * rotateY(facing).
+    fromTranslation(_t, player.position);
+    fromYRotation(_r, player.facing);
+    multiply(playerObj.model, _t, _r);
+
+    // Camera follows player.
     cam.target.x = player.position.x;
     cam.target.y = player.position.y + 1;
     cam.target.z = player.position.z;
@@ -137,7 +152,7 @@ function setup(): void {
     multiply(_vp, _proj, _view);
 
     clearFramebuffer(fb);
-    renderScene(fb, scene, _vp);
+    renderScene(fb, world.scene, _vp);
 
     // Resize canvas.
     const dpr  = window.devicePixelRatio || 1;
@@ -167,9 +182,6 @@ function setup(): void {
       }
     }
 
-    // Player marker.
-    drawPlayerMarker(ctx, player.position, _vp, cssW, cssH, player.state);
-
     // Projectiles.
     for (const p of projectiles) {
       if (!p.active) continue;
@@ -183,14 +195,15 @@ function setup(): void {
     }
 
     // HUD.
-    const activePower = resolveActivePower(kb);
-    drawHud(ctx, player, activePower, cssW, waveNum, score);
+    drawHud(ctx, player, resolveActivePower(kb), cssW, waveNum, score);
 
     requestAnimationFrame(frame);
   }
 
   requestAnimationFrame(frame);
 }
+
+const ENEMY_STYLE = { char: 'E', r: 255, g: 60, b: 60 };
 
 function project(pos: Vec3, vp: Float32Array, cssW: number, cssH: number): { sx: number; sy: number; visible: boolean } {
   const wx = vp[0]! * pos.x + vp[4]! * pos.y + vp[8]!  * pos.z + vp[12]!;
@@ -200,20 +213,6 @@ function project(pos: Vec3, vp: Float32Array, cssW: number, cssH: number): { sx:
   const sx = ( wx / ww * 0.5 + 0.5) * cssW;
   const sy = (-wy / ww * 0.5 + 0.5) * cssH;
   return { sx, sy, visible: sx >= 0 && sx <= cssW && sy >= 0 && sy <= cssH };
-}
-
-function drawPlayerMarker(
-  ctx: CanvasRenderingContext2D,
-  pos: Vec3, vp: Float32Array,
-  cssW: number, cssH: number, state: string,
-): void {
-  const { sx, sy, visible } = project(pos, vp, cssW, cssH);
-  if (!visible) return;
-  const color = state === 'flying' ? '#8cf' : state === 'airborne' ? '#ff8' : '#fff';
-  ctx.fillStyle = color;
-  ctx.font = `${Math.round(cssW / FB_W * 1.5)}px "Courier New", monospace`;
-  ctx.textBaseline = 'middle';
-  ctx.fillText('@', sx, sy);
 }
 
 function drawWorldMarker(
@@ -252,16 +251,10 @@ function drawHud(
   ctx.fillStyle = style ? `rgb(${style.r},${style.g},${style.b})` : '#888';
   ctx.fillText(`power: ${powerStr}  (hold 1-4, left-click cast)`, 8, 22);
 
-  // Wave + score top-right.
   ctx.fillStyle = '#fc4';
   ctx.textAlign = 'right';
   ctx.fillText(`WAVE ${wave + 1}   SCORE ${score}`, cssW - 8, 8);
   ctx.textAlign = 'left';
-
-  // Controls reminder bottom-left.
-  ctx.fillStyle = '#444';
-  ctx.textBaseline = 'bottom';
-  ctx.fillText('WASD move · Space jump · dbl-Space fly · F land · RMB orbit · scroll zoom', 8, cssW * 9 / 16 - 4);
 }
 
 setup();

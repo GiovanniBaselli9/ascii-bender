@@ -1,5 +1,6 @@
 import type { Projectile } from './projectile';
 import type { Enemy } from './enemy';
+import { type WorldTile, applyPowerToTile } from './world';
 
 /** Radius (m) within which a projectile hits an enemy. */
 export const HIT_RADIUS = 1.5;
@@ -35,4 +36,29 @@ export function resolveProjectileHits(
     }
   }
   return kills;
+}
+
+/**
+ * For each active projectile near the ground (y ≤ 0.5), find the closest
+ * world tile within 2 m and apply the projectile's power to it.
+ */
+export function resolveTerrainHits(
+  projectiles: Projectile[],
+  tiles: WorldTile[],
+): void {
+  for (const p of projectiles) {
+    if (!p.active || p.position.y > 0.5) continue;
+    let best: WorldTile | null = null;
+    let bestD = 4; // 2 m radius → dist² threshold = 4
+    for (const t of tiles) {
+      const dx = p.position.x - t.x;
+      const dz = p.position.z - t.z;
+      const d  = dx * dx + dz * dz;
+      if (d < bestD) { bestD = d; best = t; }
+    }
+    if (best) {
+      applyPowerToTile(best, p.power);
+      p.active = false;
+    }
+  }
 }
