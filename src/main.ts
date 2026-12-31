@@ -14,8 +14,11 @@ import {
   createProjectilePool, spawnProjectile, updateProjectiles, spawnExplosionBurst,
 } from './game/projectile';
 import { POWER_STYLE, ELEMENT_KEYS } from './game/element';
+import { updateEnemy, spawnWave } from './game/enemy';
+import { resolveProjectileHits } from './game/combat';
 
 // --- Constants ---
+const ENEMY_STYLE = { char: 'E', r: 255, g: 60, b: 60 };
 const FB_W     = 160;
 const FB_H     = 90;
 const FOVY     = Math.PI / 3;
@@ -41,6 +44,10 @@ function setup(): void {
   const cam         = createOrbitCamera(vec3(0, 0, 0), 18, 0.4, 0.3);
   const kb          = createKeyboardState();
   const projectiles = createProjectilePool();
+
+  let waveNum = 0;
+  let enemies = spawnWave(waveNum);
+  let score   = 0;
 
   let aspect = FB_W / FB_H;
   function onResize() { aspect = canvas.clientWidth / canvas.clientHeight; }
@@ -111,6 +118,13 @@ function setup(): void {
     while (accumulator >= FIXED_DT) {
       updatePlayer(player, buildActions(kb, cam.yaw, now), FIXED_DT);
       updateProjectiles(projectiles, FIXED_DT);
+      for (const e of enemies) updateEnemy(e, player.position, FIXED_DT);
+      score += resolveProjectileHits(projectiles, enemies);
+      // Wave clear: all enemies dead → next wave.
+      if (enemies.every(e => e.state === 'dead')) {
+        waveNum++;
+        enemies = spawnWave(waveNum);
+      }
       accumulator -= FIXED_DT;
     }
 
@@ -162,9 +176,15 @@ function setup(): void {
       drawWorldMarker(ctx, p.position, _vp, cssW, cssH, POWER_STYLE[p.power]);
     }
 
+    // Enemies.
+    for (const e of enemies) {
+      if (e.state === 'dead') continue;
+      drawWorldMarker(ctx, e.position, _vp, cssW, cssH, ENEMY_STYLE);
+    }
+
     // HUD.
     const activePower = resolveActivePower(kb);
-    drawHud(ctx, player, activePower, cssW);
+    drawHud(ctx, player, activePower, cssW, waveNum, score);
 
     requestAnimationFrame(frame);
   }
@@ -215,6 +235,8 @@ function drawHud(
   player: { position: Vec3; state: string },
   activePower: string | null,
   cssW: number,
+  wave: number,
+  score: number,
 ): void {
   const powerStr = activePower ? `[${activePower.toUpperCase()}]` : '[none]';
   const style = activePower ? (POWER_STYLE as Record<string, { r: number; g: number; b: number }>)[activePower] : null;
@@ -229,6 +251,12 @@ function drawHud(
 
   ctx.fillStyle = style ? `rgb(${style.r},${style.g},${style.b})` : '#888';
   ctx.fillText(`power: ${powerStr}  (hold 1-4, left-click cast)`, 8, 22);
+
+  // Wave + score top-right.
+  ctx.fillStyle = '#fc4';
+  ctx.textAlign = 'right';
+  ctx.fillText(`WAVE ${wave + 1}   SCORE ${score}`, cssW - 8, 8);
+  ctx.textAlign = 'left';
 
   // Controls reminder bottom-left.
   ctx.fillStyle = '#444';
