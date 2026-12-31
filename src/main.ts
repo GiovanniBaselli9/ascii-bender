@@ -201,32 +201,27 @@ function project(pos: Vec3, vp: Float32Array, cssW: number, cssH: number): { sx:
   return { sx, sy, visible: sx >= 0 && sx <= cssW && sy >= 0 && sy <= cssH };
 }
 
-/**
- * ASCII art warrior sprite — 10 rows, each with its own color to simulate
- * armor shading.  Drawn billboard (screen-space) at the player's projected pos.
- *
- *      |          <- sword raised (gold)
- *    --+--        <- sword guard
- *   _/[#]\_ 	   <- crested helmet  (silver)
- *  (  o  o )      <- visor / eyes   (cyan glow)
- *   )  --  (      <- chin / neck    (silver)
- *  /|  ##  |\     <- pauldrons      (steel blue)
- * ( |  []  | )    <- chest plate    (steel)
- *   |      |      <- waist          (dark steel)
- *  /|      |\     <- upper legs     (greaves)
- * /_|      |_\    <- boots          (dark)
- */
+// ASCII warrior: density-shaded like photo→ASCII conversion.
+// Dense chars (@#%) = dark/shadowed surfaces; light chars (+%.) = lit surfaces;
+// inner body is fully filled (no holes except intentional visor/gap).
 const WARRIOR_SPRITE: Array<[string, string]> = [
-  ['     |     ', '#ffd700'],
-  ['   --+--   ', '#ffd700'],
-  ['  _/[#]\\_  ', '#c8c8e0'],
-  [' (  o  o ) ', '#40c8ff'],
-  ['  )  --  ( ', '#c8c8e0'],
-  [' /|  ##  |\\ ', '#8898c8'],
-  ['( |  []  | )', '#7080b8'],
-  ['  |      |  ', '#5868a0'],
-  [' /|      |\\ ', '#5060a0'],
-  ['/_|      |_\\', '#404888'],
+  ['              /              ', '#d8d8c0'],  // sword blade tip
+  ['             /+\\             ', '#c8b840'],  // crossguard
+  ['          .=#####=.          ', '#a8b0c8'],  // helmet crest
+  ['         @#########@         ', '#9098bc'],  // helmet dome
+  ['        @###@...@###@        ', '#8090b4'],  // visor shadow frame
+  ['        @###@###@###@        ', '#7adcff'],  // lit visor (cyan glow)
+  ['        @###########@        ', '#8090b4'],  // chin guard
+  ['       @##############@      ', '#8898c0'],  // gorget/collar
+  ['      @####@%%%%%@####@      ', '#8090b8'],  // pauldrons outer
+  ['     @#####@%%%%%@#####@     ', '#7880b0'],  // upper chest+arms
+  ['     @####@%@%@%@%@####@     ', '#7080a8'],  // chest plate (textured)
+  ['     @#####@%%%%%@#####@     ', '#6878a0'],  // lower chest
+  ['      @####@%%%%%@####@      ', '#6070a0'],  // waist
+  ['      @######@@@######@      ', '#5868a0'],  // tasset/belt
+  ['      @##@@@@     @@@@##@    ', '#5060a0'],  // upper legs (gap)
+  ['     @###@@@       @@@###@   ', '#484898'],  // shins/greaves
+  ['      @##@           @##@    ', '#383888'],  // sabatons/boots
 ];
 
 function drawPlayerSprite(
@@ -235,7 +230,7 @@ function drawPlayerSprite(
   cssW: number, cssH: number,
   cellH: number,
 ): void {
-  const torso = { x: pos.x, y: pos.y + 1, z: pos.z };
+  const torso = { x: pos.x, y: pos.y + 1.4, z: pos.z };
   const { sx, sy, visible } = project(torso, vp, cssW, cssH);
   if (!visible) return;
   const fSize  = Math.round(cellH * 1.25);
