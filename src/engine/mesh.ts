@@ -75,6 +75,64 @@ export function createBox(width = 1, height = 1, depth = 1): Mesh {
   return { positions, indices, normals };
 }
 
+/**
+ * Merge an array of meshes (each with a local-space offset) into a single Mesh.
+ * Positions are pre-shifted by the offset; indices are rebased.
+ */
+export function mergeMeshes(
+  parts: Array<{ mesh: Mesh; ox: number; oy: number; oz: number }>,
+): Mesh {
+  let totalVerts = 0;
+  let totalTris  = 0;
+  for (const p of parts) {
+    totalVerts += p.mesh.positions.length / 3;
+    totalTris  += p.mesh.indices.length / 3;
+  }
+  const positions = new Float32Array(totalVerts * 3);
+  const normals   = new Float32Array(totalVerts * 3);
+  const indices   = new Uint32Array(totalTris * 3);
+
+  let vOff = 0; // vertex float offset
+  let iOff = 0; // index cursor
+  let base  = 0; // vertex base for index rebasing
+
+  for (const { mesh, ox, oy, oz } of parts) {
+    const vCount = mesh.positions.length / 3;
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      positions[vOff + i]     = mesh.positions[i]!     + ox;
+      positions[vOff + i + 1] = mesh.positions[i + 1]! + oy;
+      positions[vOff + i + 2] = mesh.positions[i + 2]! + oz;
+      normals  [vOff + i]     = mesh.normals  [i]!;
+      normals  [vOff + i + 1] = mesh.normals  [i + 1]!;
+      normals  [vOff + i + 2] = mesh.normals  [i + 2]!;
+    }
+    for (let i = 0; i < mesh.indices.length; i++) {
+      indices[iOff + i] = mesh.indices[i]! + base;
+    }
+    vOff += mesh.positions.length;
+    iOff += mesh.indices.length;
+    base += vCount;
+  }
+
+  return { positions, indices, normals };
+}
+
+/**
+ * Simple low-poly humanoid mesh. Feet at y=0, top of head ~1.95 m.
+ * All body parts merged into one mesh; apply translate+rotateY as model matrix.
+ */
+export function createHumanoidMesh(): Mesh {
+  const parts: Array<{ mesh: Mesh; ox: number; oy: number; oz: number }> = [
+    { mesh: createBox(0.50, 0.55, 0.40), ox:  0.00, oy: 1.675, oz: 0 }, // head
+    { mesh: createBox(0.65, 0.75, 0.35), ox:  0.00, oy: 1.025, oz: 0 }, // torso
+    { mesh: createBox(0.22, 0.65, 0.22), ox: -0.44, oy: 1.025, oz: 0 }, // L arm
+    { mesh: createBox(0.22, 0.65, 0.22), ox:  0.44, oy: 1.025, oz: 0 }, // R arm
+    { mesh: createBox(0.28, 0.80, 0.28), ox: -0.19, oy: 0.400, oz: 0 }, // L leg
+    { mesh: createBox(0.28, 0.80, 0.28), ox:  0.19, oy: 0.400, oz: 0 }, // R leg
+  ];
+  return mergeMeshes(parts);
+}
+
 /** Flat quad in the XZ plane at y = 0, facing +y, centered at the origin. */
 export function createPlane(width = 1, depth = 1): Mesh {
   const hw = width / 2;

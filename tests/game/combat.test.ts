@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { resolveProjectileHits, HIT_RADIUS } from '../../src/game/combat';
+import { resolveProjectileHits, resolveTerrainHits, HIT_RADIUS } from '../../src/game/combat';
 import { createProjectilePool, spawnProjectile } from '../../src/game/projectile';
 import { createEnemy } from '../../src/game/enemy';
 import { create as vec3 } from '../../src/engine/math/vec3';
+import { createWorld } from '../../src/game/world';
 
 function makeHitProjectile(ex: number, ez: number) {
   const pool = createProjectilePool();
@@ -62,5 +63,29 @@ describe('Combat — projectile hits', () => {
     // Only one should be hit (the first one found)
     const totalHits = (3 - e1.health) + (3 - e2.health);
     expect(totalHits).toBe(1);
+  });
+});
+
+describe('Combat — terrain hits', () => {
+  it('low projectile near water tile freezes it', () => {
+    const { tiles } = createWorld();
+    const water = tiles.find(t => t.type === 'water')!;
+    const pool  = createProjectilePool();
+    // Spawn at tile position, ground level
+    spawnProjectile(pool, vec3(water.x, 0, water.z), vec3(0, 0, 1), 'ice');
+    const p = pool.find(pr => pr.active)!;
+    p.position.y = 0; // at ground
+    resolveTerrainHits(pool, tiles);
+    expect(water.state).toBe('frozen');
+    expect(p.active).toBe(false);
+  });
+
+  it('high projectile does not trigger terrain hit', () => {
+    const { tiles } = createWorld();
+    const water = tiles.find(t => t.type === 'water')!;
+    const pool  = createProjectilePool();
+    spawnProjectile(pool, vec3(water.x, 5, water.z), vec3(0, 0, 1), 'ice');
+    resolveTerrainHits(pool, tiles);
+    expect(water.state).toBe('normal'); // unchanged
   });
 });
