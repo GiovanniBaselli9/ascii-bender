@@ -31,12 +31,13 @@ export function buildActions(kb: KeyboardState, cameraYaw: number): PlayerAction
   const len = Math.hypot(localX, localZ);
   if (len > 1) { localX /= len; localZ /= len; }
 
+  // Camera is at +yaw from the target, so rotate input by -yaw to get world direction.
   const sinY = Math.sin(cameraYaw);
   const cosY = Math.cos(cameraYaw);
 
   return {
-    moveX: localX * cosY - localZ * sinY,
-    moveZ: localX * sinY + localZ * cosY,
+    moveX:  localX * cosY + localZ * sinY,
+    moveZ: -localX * sinY + localZ * cosY,
     jump:  isHeld(kb, ' '),
   };
 }
